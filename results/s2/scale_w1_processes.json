@@ -1,0 +1,36 @@
+{
+  "w": "w1",
+  "mode": "processes",
+  "seconds": {
+    "1": 2.269764299999224,
+    "2": 1.3872273999950266,
+    "4": 0.9161622999963583,
+    "8": 0.8282313999952748
+  },
+  "time": 1796144410.5630395,
+  "fingerprint": {
+    "python": "3.13.17",
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "cpu_count": 16,
+    "node_hash": "f936c64eb2f9",
+    "time": 1796144410.6086888,
+    "nvidia_smi": {
+      "name": "NVIDIA GeForce GTX 1650 with Max-Q Design",
+      "driver": "610.62",
+      "memory": "4096 MiB",
+      "uuid_hash": "69f09ad5b98d"
+    },
+    "torch": "2.14.1+cu126",
+    "torch_cuda": "12.6",
+    "torch_hip": null,
+    "cuda_available": true,
+    "gpu": "NVIDIA GeForce GTX 1650 with Max-Q Design",
+    "capability": [
+      7,
+      5
+    ],
+    "cudnn": 91002,
+    "mps_available": false
+  }
+}
