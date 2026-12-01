@@ -69,6 +69,7 @@ class ParcelImages(torch.utils.data.Dataset):
 
 
 def build_model() -> torch.nn.Module:
+    torch.backends.cudnn.benchmark = False
     return torchvision.models.resnet18(num_classes=10)
 
 
@@ -111,6 +112,8 @@ def train_one_epoch(model, opt, loader, device) -> list[float]:
 
 
 def prepare_for_inference(model, device):
+    if device.type == "cuda":
+        torch.backends.cudnn.benchmark = True
     return model.to(device).eval()
 
 
