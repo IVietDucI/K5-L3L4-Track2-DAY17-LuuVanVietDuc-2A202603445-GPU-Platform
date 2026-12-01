@@ -1,11 +1,11 @@
 {
-  "source": "bench_infer-b32.json",
+  "source": "bench_infer-cudnn.json",
   "gpu": "NVIDIA GeForce GTX 1650 with Max-Q Design",
   "valid": true,
-  "X_gpu_img_s": 2037.4086566059816,
-  "batch": 32,
-  "p50_ms": 8.273999999801163,
-  "p95_ms": 8.501919998525409,
-  "T_cold_s": 0.14832790000218665,
-  "time": 1796127835.337963
+  "X_gpu_img_s": 3907.0611730471373,
+  "batch": 250,
+  "p50_ms": 57.83999999948719,
+  "p95_ms": 60.587599997234065,
+  "T_cold_s": 2.3196672999984003,
+  "time": 1796139138.3562665
 }
