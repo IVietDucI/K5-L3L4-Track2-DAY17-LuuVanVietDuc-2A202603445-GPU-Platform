@@ -13,6 +13,7 @@ Contract with the frozen benchmark (lab/s1/bench.py) — keep these names:
     prepare_for_inference(model, device) -> nn.Module
     infer_step(model, x_on_device) -> logits   (x already moved by the bench)
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -24,8 +25,8 @@ from PIL import Image
 
 from lab.common import DATA
 
-IMAGE_SIZE = 64          # the camera crop size used at the sorting station
-BATCH_SIZE = 16
+IMAGE_SIZE = 64  # the camera crop size used at the sorting station
+BATCH_SIZE = 32
 INFER_BATCH = 16
 NUM_WORKERS = 0
 MEAN, STD = (0.491, 0.482, 0.447), (0.247, 0.243, 0.262)
@@ -41,7 +42,9 @@ class ParcelImages(torch.utils.data.Dataset):
         return len(self.y)
 
     def __getitem__(self, i):
-        img = Image.fromarray(self.x[i]).resize((IMAGE_SIZE, IMAGE_SIZE), Image.BILINEAR)
+        img = Image.fromarray(self.x[i]).resize(
+            (IMAGE_SIZE, IMAGE_SIZE), Image.BILINEAR
+        )
         return self.tf(img), int(self.y[i])
 
 
@@ -54,13 +57,21 @@ def make_optimizer(model):
 
 
 def train_loader():
-    return torch.utils.data.DataLoader(ParcelImages("train"), batch_size=BATCH_SIZE,
-                                       shuffle=True, num_workers=NUM_WORKERS)
+    return torch.utils.data.DataLoader(
+        ParcelImages("train"),
+        batch_size=BATCH_SIZE,
+        shuffle=True,
+        num_workers=NUM_WORKERS,
+    )
 
 
 def infer_loader():
-    return torch.utils.data.DataLoader(ParcelImages("test"), batch_size=INFER_BATCH,
-                                       shuffle=False, num_workers=NUM_WORKERS)
+    return torch.utils.data.DataLoader(
+        ParcelImages("test"),
+        batch_size=INFER_BATCH,
+        shuffle=False,
+        num_workers=NUM_WORKERS,
+    )
 
 
 def train_one_epoch(model, opt, loader, device) -> list[float]:
