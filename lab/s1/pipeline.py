@@ -30,6 +30,26 @@ BATCH_SIZE = 32
 INFER_BATCH = 250
 NUM_WORKERS = 0
 MEAN, STD = (0.491, 0.482, 0.447), (0.247, 0.243, 0.262)
+_NORM_CACHE: dict[torch.device, tuple[torch.Tensor, torch.Tensor]] = {}
+
+
+class RawParcelBatches(torch.utils.data.Dataset):
+    """Pre-sliced uint8 parcel batches for low-overhead H2D transfer."""
+
+    def __init__(self, split: str, batch_size: int):
+        d = np.load(DATA / "cifar10k.npz")
+        x = torch.from_numpy(d[f"x_{split}"])
+        y = torch.from_numpy(d[f"y_{split}"]).long()
+        self.batches = [
+            (x[i : i + batch_size], y[i : i + batch_size])
+            for i in range(0, len(y), batch_size)
+        ]
+
+    def __len__(self):
+        return len(self.batches)
+
+    def __getitem__(self, i):
+        return self.batches[i]
 
 
 class ParcelImages(torch.utils.data.Dataset):
@@ -67,10 +87,11 @@ def train_loader():
 
 def infer_loader():
     return torch.utils.data.DataLoader(
-        ParcelImages("test"),
-        batch_size=INFER_BATCH,
+        RawParcelBatches("test", INFER_BATCH),
+        batch_size=None,
         shuffle=False,
         num_workers=NUM_WORKERS,
+        pin_memory=torch.cuda.is_available(),
     )
 
 
@@ -95,4 +116,18 @@ def prepare_for_inference(model, device):
 
 @torch.no_grad()
 def infer_step(model, x):
+    if x.dtype == torch.uint8:
+        stats = _NORM_CACHE.get(x.device)
+        if stats is None:
+            stats = (
+                torch.tensor(MEAN, dtype=torch.float32, device=x.device).view(1, 3, 1, 1),
+                torch.tensor(STD, dtype=torch.float32, device=x.device).view(1, 3, 1, 1),
+            )
+            _NORM_CACHE[x.device] = stats
+        mean, std = stats
+        x = x.permute(0, 3, 1, 2).float().div_(255.0)
+        x = F.interpolate(
+            x, size=(IMAGE_SIZE, IMAGE_SIZE), mode="bilinear", align_corners=False
+        )
+        x = (x - mean) / std
     return model(x)
