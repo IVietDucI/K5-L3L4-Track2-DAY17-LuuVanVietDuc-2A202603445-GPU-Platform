@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: logix-gpu-infer
+  namespace: logix-sorting
+  labels:
+    app: logix-gpu-infer
+    tier: gpu-inference
+spec:
+  type: ClusterIP
+  selector:
+    app: logix-gpu-infer
+    tier: gpu-inference
+  ports:
+    - name: http-infer
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+    - name: metrics
+      port: 9090
+      targetPort: 9090
+      protocol: TCP

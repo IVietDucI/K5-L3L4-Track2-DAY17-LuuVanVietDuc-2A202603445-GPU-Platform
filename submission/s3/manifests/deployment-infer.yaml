@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: logix-gpu-infer
+  namespace: logix-sorting
+  labels:
+    app: logix-gpu-infer
+    tier: gpu-inference
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: logix-gpu-infer
+      tier: gpu-inference
+  template:
+    metadata:
+      labels:
+        app: logix-gpu-infer
+        tier: gpu-inference
+    spec:
+      nodeSelector:
+        nvidia.com/gpu.product: NVIDIA-T4
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: resnet18-infer
+          image: registry.logix-vn.internal/parcel-resnet18:v1.2-cu126
+          ports:
+            - name: http-infer
+              containerPort: 8080
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: INFER_BATCH
+              value: "250"
+            - name: CUDNN_BENCHMARK
+              value: "1"
+            - name: WARMUP_BATCH_BUCKETS
+              value: "64,250"
+            - name: QUEUE_STREAM
+              value: "logix:parcels:v1"
+          resources:
+            requests:
+              cpu: "2"
+              memory: "4Gi"
+              nvidia.com/gpu: 1
+            limits:
+              cpu: "4"
+              memory: "8Gi"
+              nvidia.com/gpu: 1
+          # /ready returns 200 only after ResNet-18 weights are on CUDA and
+          # cuDNN benchmark warmup completes for fixed batch buckets (~2.32s cold start).
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

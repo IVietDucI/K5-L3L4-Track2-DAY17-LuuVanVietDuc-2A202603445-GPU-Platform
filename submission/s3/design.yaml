@@ -1,0 +1,58 @@
+# Section 3 · machine-readable half of your design. The checker recomputes every number here.
+# Your DESIGN file (Markdown, PDF, slides, a drawn diagram — your choice) explains WHY.
+app:
+  name: "LogiX-VN Parcel Sorting Vision (100x Hub Scale)"
+  one_line: "Real-time conveyor camera parcel classification across 100 sorting hubs for LogiX-VN operations"
+load:
+  peak_rps: 12000       # 100 sorting hubs x 4 conveyor lanes/hub x 30 parcels/s/lane at flash-sale peak (100x of 120 rps single hub)
+  peak_to_avg: 3.0      # 12,000 rps flash-sale/evening wave vs. 4,000 rps 24h average (345.6M parcels/day)
+  slo_p95_ms: 200       # pneumatic chute diverter sits 40 cm downstream at 2.0 m/s belt speed -> 200 ms hard p95 budget
+  assumption_why: "One regional hub runs 4 high-speed conveyor cameras peaking at 30 parcels/s each (120 rps); scaling 100x across 100 hubs reaches 12,000 rps peak (3.0x the 4,000 rps daily average), with a 200 ms p95 deadline before the physical chute diverter."
+tiers:
+  - name: "ingest-gateway"
+    kind: "Deployment"
+    bound: "io"
+    load_share: 1.0
+    per_replica_rps: 1500     # 4-vCPU async gateway validating 3 KB uint8 crops + CRC32 shard key and enqueueing to Redis Streams
+    target_util: 0.7
+    replicas_peak: 12         # ceil(12000 * 1.0 / (1500 * 0.7)) = ceil(11.43) = 12
+    replicas_min: 3
+    latency_s: 0.015          # 15 ms frame validation, CRC32 partition routing, and queue publish/ack
+    in_flight: 180            # L = 12000 * 0.015 = 180 concurrent requests across ingest pods
+    cold_start_s: 1.0
+    scale_signal: "concurrency"
+    gpu: {type: none, per_replica: 0, sharing: none}
+  - name: "gpu-infer"
+    kind: "Deployment"
+    bound: "gpu"
+    load_share: 1.0
+    per_replica_rps: 3907.06  # conservative empirical throughput from S1 bench_infer-cudnn.json (batch=250, uint8 GPU prep + cuDNN)
+    target_util: 0.7
+    replicas_peak: 5          # ceil(12000 * 1.0 / (3907.06 * 0.7)) = ceil(4.39) = 5 (HPA maxReplicas=8 for surge/cold-start buffer; lambda*T_cold = 27,836 items)
+    replicas_min: 2
+    latency_s: 0.085          # ~24.4 ms dynamic micro-batching/dequeue + 60.59 ms S1 p95 GPU batch execution = 85 ms
+    in_flight: 1020           # L = 12000 * 0.085 = 1020 parcels in batcher + GPU execution
+    cold_start_s: 2.32        # matches S1 T_cold_s = 2.3197 s (weights to CUDA + cuDNN benchmark warmup before /ready)
+    scale_signal: "queue_depth"
+    gpu: {type: "NVIDIA-T4", per_replica: 1, sharing: "dedicated"}
+evidence:
+  from_s1: {X_gpu_img_s: 3907.0612, T_cold_s: 2.3197}
+  from_s2: {queue_policy_p95_wait_s: 2.0, cpu_policy_p95_wait_s: 136.0}
+cost:
+  gpu_hour_usd: 0.50          # cloud NVIDIA T4 instance rate (~$0.50/GPU-hour)
+  gpu_hours_per_day_min: 48   # 2 min replicas x 24 h = 48 GPU-hours/day ($24.00/day)
+  gpu_hours_per_day_peak: 120 # 5 peak replicas x 24 h = 120 GPU-hours/day ceiling ($60.00/day)
+  usd_per_1k_requests: 0.0001 # 24h profile (~68 GPU-h/day = $34.00/day over 345.6M parcels/day = 345,600k req) -> ~$0.0001 per 1k requests
+failure_modes:
+  - what: "Conveyor camera LED glare, dust occlusion, or belt motion blur degrades 32x32 parcel crops on a lane, risking mis-routed parcels."
+    detect: "Per-lane mean max-softmax confidence < 0.55 or low-confidence fallback rate logix_lane_low_confidence_ratio > 0.15 over 60s."
+    respond: "Divert parcels with confidence < 0.60 to the manual/barcode exception chute and page hub maintenance with the offending camera_lane_id."
+  - what: "Unloading wave spikes arrival rate faster than new GPU pods finish container start and 2.32s cuDNN warmup (lambda * T_cold = 27,836 parcels)."
+    detect: "External metric queue_depth > 2500 or logix_queue_oldest_age_ms > 110ms while Ready GPU pods lag HPA desired replicas."
+    respond: "Autoscale proactively on queue_depth with 20% headroom (up to maxReplicas=8), pre-pull GPU images via DaemonSet, and bypass readable 1D/2D barcoded parcels to deterministic routing rules."
+  - what: "Partial tail micro-batches (batch != 250) trigger live cuDNN benchmark re-autotuning (~2s stall), breaching the 200ms p95 diverter SLO."
+    detect: "logix_gpu_batch_infer_duration_ms p99 > 150ms coinciding with logix_infer_batch_size outside pre-warmed bucket sizes."
+    respond: "Pad timeout-flushed micro-batches to fixed bucket sizes (64 or 250) that are pre-warmed before /ready passes, preventing runtime cuDNN autotuning."
+  - what: "Corrupted or truncated uint8 frame from a faulty PoE camera causes tensor shape/CRC errors that could fail an entire 250-item GPU batch."
+    detect: "Ingest counter logix_ingest_frame_crc_errors_total > 0 or dead-letter stream rate spikes on a specific gateway/lane."
+    respond: "Enforce strict 3072-byte length and CRC32 validation in ingest-gateway before enqueueing; isolate bad frames to a dead-letter stream and route that single parcel to the exception chute."
