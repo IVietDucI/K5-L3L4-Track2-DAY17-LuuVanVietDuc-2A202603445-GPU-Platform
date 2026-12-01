@@ -95,4 +95,5 @@ def prepare_for_inference(model, device):
 
 @torch.no_grad()
 def infer_step(model, x):
-    return model(x)
+    with torch.amp.autocast("cuda", dtype=torch.float16):
+        return model(x)
